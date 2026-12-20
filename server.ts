@@ -1,6 +1,7 @@
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
+import fs from 'fs';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import { initialProperties } from './src/data/properties.ts';
@@ -668,12 +669,54 @@ Generate a qualification dossier in JSON:
   }
 });
 
+
+// --- EstatePulse CRM integration (server-side only; key never reaches browser) ---
+const LEAD_QUEUE_FILE = process.env.LEAD_QUEUE_FILE || path.resolve(process.cwd(), 'data', 'lead-queue.json');
+function queueLeadLocally(payload: any, reason: string) {
+  try {
+    fs.mkdirSync(path.dirname(LEAD_QUEUE_FILE), { recursive: true });
+    let q: any[] = [];
+    try { q = JSON.parse(fs.readFileSync(LEAD_QUEUE_FILE, 'utf8')); if (!Array.isArray(q)) q = []; } catch {}
+    q.push({ queuedAt: new Date().toISOString(), reason, payload });
+    const tmp = `${LEAD_QUEUE_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(q, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, LEAD_QUEUE_FILE);
+    return true;
+  } catch (err) { console.error('[lead-queue] could not persist inquiry', err); return false; }
+}
+async function forwardLeadToEstatePulse(lead: Lead, raw: any): Promise<'sent' | 'queued'> {
+  const url = process.env.ESTATEPULSE_INTAKE_URL || '';
+  const key = process.env.ESTATEPULSE_INTAKE_KEY || '';
+  const payload = {
+    name: lead.name, phone: lead.phone, email: lead.email,
+    budgetRangeAED: lead.budgetRangeAED,
+    interest: raw?.interest || raw?.propertyTitle || lead.propertyInterestId || 'Off-plan property inquiry',
+    area: raw?.area, beds: raw?.beds,
+    notes: [lead.qualificationSummary, lead.chatSnippet].filter(Boolean).join('\n'),
+    source: 'off-plan-concierge', priority: 'warm',
+  };
+  if (!url || !key) { queueLeadLocally(payload, 'EstatePulse intake not configured'); return 'queued'; }
+  try {
+    const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch(url, { method: 'POST', signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json', 'x-lead-intake-key': key },
+      body: JSON.stringify(payload) });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`EstatePulse intake HTTP ${res.status}`);
+    return 'sent';
+  } catch (err: any) {
+    console.error('[lead-intake] forwarding failed, queued locally:', err?.message || err);
+    queueLeadLocally(payload, String(err?.message || err));
+    return 'queued';
+  }
+}
+
 // 7. Leads CRM Management
 app.get('/api/leads', (req, res) => {
   res.json({ success: true, data: leads });
 });
 
-app.post('/api/leads', (req, res) => {
+app.post('/api/leads', async (req, res) => {
   const newLead: Lead = {
     id: `lead-${Date.now()}`,
     name: req.body.name || 'Anonymous Client',
@@ -692,7 +735,11 @@ app.post('/api/leads', (req, res) => {
     chatSnippet: req.body.chatSnippet || 'Submitted inquiry for luxury off-plan properties.'
   };
   leads.unshift(newLead);
-  res.json({ success: true, data: newLead });
+  const crmDelivery = await forwardLeadToEstatePulse(newLead, req.body);
+  res.json({ success: true, data: newLead, crmDelivery,
+    message: crmDelivery === 'sent'
+      ? 'Inquiry received and saved to the CRM. Mark will contact you shortly.'
+      : 'Inquiry received and saved. Mark will contact you shortly.' });
 });
 
 // 8. Viewings Scheduler
