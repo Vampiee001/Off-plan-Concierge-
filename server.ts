@@ -201,10 +201,10 @@ app.post('/api/properties/parse-external-url', async (req, res) => {
     }
 
     const defaultImages = [
-      'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1600&q=80',
-      'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=1600&q=80',
-      'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=80',
-      'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1600&q=80'
+      '/images/dubai.svg',
+      '/images/dubai.svg',
+      '/images/dubai.svg',
+      '/images/dubai.svg'
     ];
 
     if (!aiClient) {
@@ -281,9 +281,9 @@ Respond with STRICT JSON format:
   "projectedROI": "8.8% Net",
   "coordinates": { "lat": 25.1972, "lng": 55.2744 },
   "images": [
-    "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1600&q=80",
-    "https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=1600&q=80",
-    "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=80"
+    "/images/dubai.svg",
+    "/images/dubai.svg",
+    "/images/dubai.svg"
   ],
   "usps": [
     "USP 1 (concise, high-impact selling point)",
